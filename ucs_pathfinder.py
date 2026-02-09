@@ -1,222 +1,115 @@
-"""
-Uniform Cost Search (UCS) Pathfinder for Warehouse Environment
-Uses priority queue ordered by path cost (number of steps)
-"""
-
-import heapq
+"""Uniform Cost Search (UCS) pathfinding for the warehouse grid."""
+from __future__ import annotations
+from dataclasses import dataclass
+from heapq import heappop, heappush
+from typing import Dict, Iterable, List, Optional, Tuple, Union
 import time
-from typing import List, Tuple, Dict, Set
 
+Position = Tuple[int, int]
 
-class UCSPathfinder:
-    """Uniform Cost Search implementation for grid-based pathfinding"""
-    
-    def __init__(self, warehouse_env):
-        """
-        Initialize UCS pathfinder
-        
-        Args:
-            warehouse_env: Warehouse environment instance
-        """
-        self.env = warehouse_env
-        self.height = warehouse_env.height
-        self.width = warehouse_env.width
-        
-    def get_neighbors(self, position: Tuple[int, int]) -> List[Tuple[int, int]]:
-        """
-        Get valid neighboring positions (up, down, left, right)
-        
-        Args:
-            position: Current (row, col) position
-            
-        Returns:
-            List of valid neighboring positions
-        """
-        row, col = position
-        neighbors = []
-        
-        # Four directions: up, down, left, right
-        directions = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-        
-        for dr, dc in directions:
-            new_row, new_col = row + dr, col + dc
-            
-            # Check bounds
-            if 0 <= new_row < self.height and 0 <= new_col < self.width:
-                # Check if position is not a wall (# character)
-                if self.env.grid[new_row][new_col] != '#':
-                    neighbors.append((new_row, new_col))
-        
-        return neighbors
-    
-    def reconstruct_path(self, came_from: Dict, start: Tuple[int, int], 
-                        goal: Tuple[int, int]) -> List[Tuple[int, int]]:
-        """
-        Reconstruct path from start to goal using came_from dictionary
-        
-        Args:
-            came_from: Dictionary mapping position -> previous position
-            start: Start position
-            goal: Goal position
-            
-        Returns:
-            List of positions from start to goal
-        """
-        path = []
-        current = goal
-        
-        while current != start:
-            path.append(current)
-            current = came_from[current]
-        
-        path.append(start)
-        path.reverse()
-        return path
-    
-    def search(self, start: Tuple[int, int], goal: Tuple[int, int]) -> Dict:
-        """
-        Perform Uniform Cost Search from start to goal
-        
-        Args:
-            start: Start position (row, col)
-            goal: Goal position (row, col)
-            
-        Returns:
-            Dictionary with:
-                - 'path': List of positions from start to goal (or None if no path)
-                - 'nodes_expanded': Number of nodes expanded
-                - 'path_length': Length of path (number of steps)
-                - 'max_frontier_size': Maximum size of frontier during search
-                - 'computation_time': Time taken in seconds
-                - 'success': Whether a path was found
-        """
-        start_time = time.time()
-        
-        # Priority queue: (cost, counter, position)
-        # Counter ensures FIFO for same cost and makes items comparable
-        counter = 0
-        frontier = [(0, counter, start)]
-        counter += 1
-        
-        # Track explored nodes
-        explored: Set[Tuple[int, int]] = set()
-        
-        # Track path: came_from[node] = previous_node
-        came_from: Dict[Tuple[int, int], Tuple[int, int]] = {}
-        
-        # Track cost to reach each node
-        cost_so_far: Dict[Tuple[int, int], int] = {start: 0}
-        
-        # Statistics
-        nodes_expanded = 0
-        max_frontier_size = 1
-        
-        while frontier:
-            # Track max frontier size
-            max_frontier_size = max(max_frontier_size, len(frontier))
-            
-            # Get node with lowest cost
-            current_cost, _, current = heapq.heappop(frontier)
-            
-            # Check if goal reached
-            if current == goal:
-                path = self.reconstruct_path(came_from, start, goal)
-                computation_time = time.time() - start_time
-                
-                return {
-                    'path': path,
-                    'nodes_expanded': nodes_expanded,
-                    'path_length': len(path) - 1,  # Number of steps
-                    'max_frontier_size': max_frontier_size,
-                    'computation_time': computation_time,
-                    'success': True
-                }
-            
-            # Skip if already explored
-            if current in explored:
-                continue
-            
-            # Mark as explored
-            explored.add(current)
-            nodes_expanded += 1
-            
-            # Explore neighbors
-            for neighbor in self.get_neighbors(current):
-                if neighbor in explored:
-                    continue
-                
-                # UCS: each step has cost 1
-                new_cost = current_cost + 1
-                
-                # Add to frontier if not visited or found better path
-                if neighbor not in cost_so_far or new_cost < cost_so_far[neighbor]:
-                    cost_so_far[neighbor] = new_cost
-                    came_from[neighbor] = current
-                    heapq.heappush(frontier, (new_cost, counter, neighbor))
-                    counter += 1
-        
-        # No path found
-        computation_time = time.time() - start_time
-        return {
-            'path': None,
-            'nodes_expanded': nodes_expanded,
-            'path_length': 0,
-            'max_frontier_size': max_frontier_size,
-            'computation_time': computation_time,
-            'success': False
-        }
+@dataclass(frozen=True)
+class SearchResult:
+    """Results from a pathfinding search."""
+    path: List[Position]
+    cost: Union[int, float]
+    nodes_expanded: int
+    frontier_max: int
+    time_sec: float
 
+def _neighbors(grid: List[str], pos: Position) -> Iterable[Position]:
+    """Get valid neighboring positions (not walls, in bounds)."""
+    r, c = pos
+    for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+        nr, nc = r + dr, c + dc
+        if nr < 0 or nc < 0 or nr >= len(grid) or nc >= len(grid[0]):
+            continue
+        if grid[nr][nc] != "#":
+            yield (nr, nc)
 
-def test_ucs():
-    """Test UCS on a simple warehouse layout"""
-    import sys
-    sys.path.append('/mnt/user-data/uploads')
-    from warehouse_env import WarehouseEnv
-    
-    # Create warehouse environment
-    env = WarehouseEnv()
-    obs = env.reset(randomize=True)
-    
-    # Create UCS pathfinder
-    pathfinder = UCSPathfinder(env)
-    
-    # Test pathfinding from start to pickup
-    print("Testing UCS Pathfinder")
-    print("=" * 50)
-    print(f"Start position: {obs['robot_pos']}")
-    print(f"Pickup position: {obs['pickup_pos']}")
-    print(f"Dropoff position: {obs['dropoff_pos']}")
-    print()
-    
-    # Find path from start to pickup
-    result = pathfinder.search(obs['robot_pos'], obs['pickup_pos'])
-    
-    if result['success']:
-        print("Path found from start to pickup!")
-        print(f"Path length: {result['path_length']} steps")
-        print(f"Nodes expanded: {result['nodes_expanded']}")
-        print(f"Max frontier size: {result['max_frontier_size']}")
-        print(f"Computation time: {result['computation_time']:.6f} seconds")
-        print(f"Path: {result['path'][:5]}..." if len(result['path']) > 5 else f"Path: {result['path']}")
-    else:
-        print("No path found!")
-    
-    print()
-    
-    # Find path from pickup to dropoff
-    result2 = pathfinder.search(obs['pickup_pos'], obs['dropoff_pos'])
-    
-    if result2['success']:
-        print("Path found from pickup to dropoff!")
-        print(f"Path length: {result2['path_length']} steps")
-        print(f"Nodes expanded: {result2['nodes_expanded']}")
-        print(f"Max frontier size: {result2['max_frontier_size']}")
-        print(f"Computation time: {result2['computation_time']:.6f} seconds")
-    else:
-        print("No path found from pickup to dropoff!")
+def _reconstruct(came_from: Dict[Position, Optional[Position]], 
+                 goal: Position) -> List[Position]:
+    """Reconstruct path from came_from dictionary."""
+    path = [goal]
+    current = goal
+    while came_from[current] is not None:
+        current = came_from[current]
+        path.append(current)
+    path.reverse()
+    return path
 
-
-if __name__ == "__main__":
-    test_ucs()
-
+def ucs_path(
+    grid: List[str],
+    start: Position,
+    goal: Position,
+) -> SearchResult:
+    """
+    Compute the lowest-cost path using UCS (Dijkstra).
     
+    Args:
+        grid: List of strings representing the grid ('#' = wall)
+        start: Starting position (row, col)
+        goal: Goal position (row, col)
+    
+    Returns:
+        SearchResult with path and statistics
+    """
+    start_time = time.perf_counter()
+    
+    # Priority queue: (path_cost, tie_breaker, position)
+    frontier: List[Tuple[int, int, Position]] = []
+    heappush(frontier, (0, 0, start))
+    
+    # Track where we came from to reconstruct path
+    came_from: Dict[Position, Optional[Position]] = {start: None}
+    
+    # Track best known cost to each position
+    cost_so_far: Dict[Position, int] = {start: 0}
+    
+    # Statistics
+    nodes_expanded = 0
+    frontier_max = 1
+    tie = 0  # Tie-breaker for heap stability
+    
+    while frontier:
+        # Track max frontier size
+        frontier_max = max(frontier_max, len(frontier))
+        
+        # Always expand the cheapest path so far
+        cost, _, current = heappop(frontier)
+        nodes_expanded += 1
+        
+        # CRITICAL: Goal test immediately after popping
+        if current == goal:
+            path = _reconstruct(came_from, goal)
+            return SearchResult(
+                path=path,
+                cost=cost,
+                nodes_expanded=nodes_expanded,
+                frontier_max=frontier_max,
+                time_sec=time.perf_counter() - start_time,
+            )
+        
+        # IMPORTANT: Skip if we already found a better path to current
+        # (This replaces the need for an explored set)
+        if cost > cost_so_far.get(current, float('inf')):
+            continue
+        
+        # Explore neighbors
+        for nxt in _neighbors(grid, current):
+            new_cost = cost + 1  # Each move costs 1
+            
+            # Only add to frontier if this is a better path
+            if nxt not in cost_so_far or new_cost < cost_so_far[nxt]:
+                cost_so_far[nxt] = new_cost
+                came_from[nxt] = current
+                tie += 1
+                heappush(frontier, (new_cost, tie, nxt))
+    
+    # No path found
+    return SearchResult(
+        path=[],
+        cost=float("inf"),
+        nodes_expanded=nodes_expanded,
+        frontier_max=frontier_max,
+        time_sec=time.perf_counter() - start_time,
+    )
